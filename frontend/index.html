@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FrameScore – Movie Aspect Ratings</title>
+<style>
+:root{--bg:#0a0e13;--panel:#111821;--line:#26313d;--muted:#95a1b1;--accent:#b4f06a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f0f3f7;font-family:system-ui,Segoe UI,Arial,sans-serif}
+.wrap{max-width:1100px;margin:auto;padding:0 20px}
+header{height:64px;display:flex;align-items:center;border-bottom:1px solid var(--line);font-weight:700;font-size:20px}
+header span{color:var(--accent)}
+h1{text-align:center;font-size:clamp(30px,5vw,52px);margin:48px 0 10px}h1 em{color:var(--accent);font-style:normal}
+.sub{text-align:center;color:var(--muted);margin:0 auto 24px;max-width:600px}
+form{display:flex;gap:8px;max-width:640px;margin:auto;background:var(--panel);border:1px solid #34404d;border-radius:14px;padding:7px}
+input[type=text]{flex:1;background:none;border:0;outline:0;color:#fff;font-size:15px;padding:0 10px}
+button{cursor:pointer;border:0;border-radius:9px;background:var(--accent);color:#111821;font-weight:700;padding:11px 16px}
+button.sec{background:#151e29;color:#dce3eb;border:1px solid #3b4755}
+#msg{margin:16px 0;color:#ffc9b6}
+.grid{display:grid;gap:12px}.g2{grid-template-columns:repeat(2,1fr)}.g3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:700px){.g2,.g3{grid-template-columns:1fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.res{display:flex;gap:12px}.res img,.poster{width:90px;height:132px;object-fit:cover;border-radius:8px;background:#202a36;flex:none}
+.res h3{margin:0 0 4px;font-size:16px}.muted{color:var(--muted);font-size:12px}.ov{font-size:12px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.banner{display:flex;gap:18px;margin:24px 0}.banner img{width:120px;border-radius:10px}.banner h2{margin:4px 0 8px;font-size:28px}
+.chip{display:inline-block;border:1px solid #364351;border-radius:20px;padding:3px 9px;font-size:11px;margin:0 6px 6px 0;color:#b6c1cf}
+.aspect{text-align:left;color:inherit;cursor:pointer;font:inherit;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.aspect:hover,.aspect.sel{border-color:#86b84f}
+.aspect .nm{font-weight:600;margin:6px 0}.score{font-size:26px;font-weight:700;color:var(--accent)}.score small{font-size:12px;color:var(--muted)}
+.bar{height:5px;background:#2a3540;border-radius:5px;margin:10px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.pill{font-size:10px;padding:4px 7px;border-radius:6px;background:#263a2a;color:var(--accent)}
+.pill.mostly-negative,.pill.negative{background:#3c2427;color:#ffb4b4}.pill.mixed,.pill.neutral{background:#39332a;color:#ffd28b}
+.tag{font-size:10px;color:var(--muted)}
+.panel{margin-top:16px;background:#0f151d;border:1px solid var(--line);border-radius:14px;padding:16px}
+blockquote{margin:8px 0;font-size:13px;line-height:1.6}.ev{border:1px solid #283440;border-radius:10px;padding:12px;background:#131c26}
+a{color:var(--accent);text-decoration:none;font-size:12px}
+.row{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px}
+.note{border:1px solid #4d432e;background:#1d1b16;color:#bdb4a0;border-radius:12px;padding:14px;margin-top:18px;font-size:12px;line-height:1.6}
+footer{border-top:1px solid var(--line);margin-top:40px;padding:22px 0;color:#7f8b9a;font-size:11px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>Frame<span>Score</span></header>
+<h1>Every layer of a movie,<br><em>rated.</em></h1>
+<p class="sub">Search a movie. Get a rating for every aspect — acting, story, music, visuals and more — with review excerpts.</p>
+<form id="f"><input type="text" id="q" placeholder="Search a movie… e.g. Interstellar" autofocus><button id="go">Search</button></form>
+<div id="msg"></div>
+<div id="results"></div>
+<div id="report"></div>
+<div id="compare"></div>
+<footer>This product uses the TMDB API but is not endorsed or certified by TMDB. Scores summarize review sentiment, not objective film quality.</footer>
+</div>
+<script>
+const API = location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:8000';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let cmp = [], aspects = [];
+
+async function api(path, opts) {
+  const r = await fetch(API + path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || 'Request failed');
+  return d;
+}
+function busy(on, text) { $('go').disabled = on; $('go').textContent = on ? '…' : 'Search'; $('msg').textContent = on ? (text || 'Loading…') : ''; $('msg').style.color = '#95a1b1'; }
+function fail(e) { $('go').disabled = false; $('go').textContent = 'Search'; $('msg').style.color = '#ffc9b6'; $('msg').textContent = e.message + ' — is the backend running and the TMDB token set?'; }
+
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (!q) return;
+  $('report').innerHTML = $('compare').innerHTML = ''; cmp = [];
+  busy(true, 'Searching…');
+  try {
+    const d = await api('/api/search?q=' + encodeURIComponent(q));
+    busy(false);
+    if (!d.results.length) { $('msg').textContent = 'No movies found.'; $('results').innerHTML = ''; return; }
+    $('results').innerHTML = '<h2>Choose your movie</h2><div class="grid g2">' + d.results.map(m =>
+      `<div class="card res">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="">` : '<div class="poster"></div>'}
+       <div><h3>${esc(m.title)}</h3><div class="muted">${esc((m.release_date||'').slice(0,4)) || 'Year unknown'}</div>
+       <p class="ov">${esc(m.overview) || 'No overview.'}</p>
+       <button onclick="analyze(${m.id})">Analyze</button>
+       <label class="muted"><input type="checkbox" onchange="tog(${m.id},this)"> Compare</label></div></div>`).join('') +
+      '</div><p><button class="sec hide" id="cbtn" onclick="compare()">Compare selected</button></p>';
+  } catch (err) { fail(err); }
+};
+
+function tog(id, el) {
+  if (el.checked) { if (cmp.length >= 3) { el.checked = false; return; } cmp.push(id); }
+  else cmp = cmp.filter(x => x !== id);
+  $('cbtn').classList.toggle('hide', cmp.length < 2);
+}
+
+async function analyze(id) {
+  busy(true, 'Analyzing reviews…'); $('compare').innerHTML = '';
+  try {
+    const d = await api('/api/movie/' + id);
+    busy(false); $('results').innerHTML = '';
+    const m = d.movie; aspects = d.analysis.aspect_ratings;
+    $('report').innerHTML = `
+      <div class="banner">${m.poster_url ? `<img src="${esc(m.poster_url)}" alt="">` : ''}
+        <div><div class="tag">MOVIE REPORT · ${esc((m.release_date||'').slice(0,4))}</div><h2>${esc(m.title)}</h2>
+        ${(m.genres||[]).map(g => `<span class="chip">${esc(g)}</span>`).join('')}
+        <p class="ov" style="-webkit-line-clamp:5">${esc(m.overview)}</p>
+        <div class="muted">${m.runtime ? m.runtime + ' min' : ''}${m.director ? ' · Directed by ' + esc(m.director) : ''}</div>
+        <a href="${esc(m.source_url)}" target="_blank" rel="noreferrer">View on TMDB ↗</a></div></div>
+      <h2>Aspect ratings</h2>
+      <div class="grid g3">${aspects.map((a, i) => `
+        <button class="aspect" id="a${i}" onclick="show(${i})">
+          <div class="tag">${a.basis === 'estimated' ? 'Estimated' : 'From reviews'}</div>
+          <div class="nm">${esc(a.name)}</div>
+          <div><span class="score">${a.score.toFixed(1)}<small>/5</small></span> <span class="pill ${a.label.replace(/ /g,'-')}">${esc(a.label)}</span></div>
+          <div class="bar"><i style="width:${a.score / 5 * 100}%"></i></div>
+          <div class="tag">View review excerpts ▾</div></button>`).join('')}</div>
+      <div id="ev"></div>
+      <div class="note">${esc(d.analysis.limitations.join(' '))}</div>
+      <p><a href="${esc(d.reviews_page_url)}" target="_blank" rel="noreferrer">Browse source reviews on TMDB ↗</a></p>
+      <button class="sec" onclick="location.reload()">← Search another movie</button>`;
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  } catch (err) { fail(err); }
+}
+
+function show(i) {
+  document.querySelectorAll('.aspect').forEach(b => b.classList.remove('sel'));
+  $('a' + i).classList.add('sel');
+  const a = aspects[i];
+  $('ev').innerHTML = `<div class="panel"><h3 style="margin:0 0 6px">${esc(a.name)} — review excerpts</h3><p class="muted">${esc(a.note)}</p>
+    <div class="grid g2">${a.evidence.length ? a.evidence.map(e => `<div class="ev">
+      <span class="pill ${e.sentiment}">${esc(e.sentiment)}</span>
+      <blockquote>“${esc(e.sentence)}”</blockquote>
+      <div class="muted">Review by ${esc(e.author)} ${e.source_url ? `· <a href="${esc(e.source_url)}" target="_blank" rel="noreferrer">Open original ↗</a>` : ''}</div></div>`).join('')
+      : '<p class="muted">No reviews are available for this movie on TMDB; rating comes from the TMDB score.</p>'}</div></div>`;
+  $('ev').scrollIntoView({behavior: 'smooth', block: 'nearest'});
+}
+
+async function compare() {
+  busy(true, 'Comparing…');
+  try {
+    const d = await api('/api/compare', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({movie_ids: cmp})});
+    busy(false);
+    $('compare').innerHTML = `<h2>Comparison</h2><p class="muted">${esc(d.note)} (* = estimated)</p><div class="grid g3">` +
+      d.movies.map(m => `<div class="card"><h3>${esc(m.title)}</h3>` + m.analysis.aspect_ratings.map(a =>
+        `<div class="row"><span>${esc(a.name)}${a.basis === 'estimated' ? ' *' : ''}</span><strong style="color:var(--accent)">${a.score.toFixed(1)}/5</strong></div>`).join('') + '</div>').join('') + '</div>';
+  } catch (err) { fail(err); }
+}
+</script>
+</body>
+</html>

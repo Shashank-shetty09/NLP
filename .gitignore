@@ -1,0 +1,10 @@
+# Secrets
+.env
+backend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Evaluation artifacts
